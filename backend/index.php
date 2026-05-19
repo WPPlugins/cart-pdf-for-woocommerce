@@ -4,11 +4,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 class Yeeaddons_Cart_PDF_Woocommerce_Backend {
     function __construct(){
-        add_action( 'init', array($this,"cart_block_download") );
         add_action( "yeepdf_enable_status", array($this,"add_settings") );
-    }
-    function cart_block_download() {
-        register_block_type( YEEPDF_BUILDER_WOOCOMMERCE_PATH . 'woocommerce/block' );
         add_action( "woocommerce_after_cart_totals", array($this,"woocommerce_after_cart_totals"));
     }
     function add_settings($enable_order){

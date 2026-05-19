@@ -2,8 +2,8 @@
 Contributors: addonsorg
 Tags: woocommerce, woo pdf, cart pdf, woocommerce cart, woocommerce pdf
 Requires at least: 2.0
-Tested up to: 6.8
-Stable tag: 1.0.1
+Tested up to: 7.0
+Stable tag: 1.0.2
 Requires PHP: 5.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -47,6 +47,7 @@ The Cart & Quote PDF for WooCommerce + Drag and Drop Template Builder plugin is 
 This plugin is a comprehensive solution for WooCommerce stores looking to enhance customization and customer communication through professional PDF documents.
 
 == WooCommerce PDF Cart ==
+
 Cart PDF, Quote PDF, WooCommerce PDF, PDF Generator, Cart Summary PDF, Quote Generator, WooCommerce Cart, WooCommerce Quote, Order Summary PDF, PDF Design Tool, B2B Quote PDF
 
 == Screenshots ==
@@ -64,7 +65,8 @@ Cart PDF, Quote PDF, WooCommerce PDF, PDF Generator, Cart Summary PDF, Quote Gen
 Document include in plugin
 
 == Changelog ==
+= 1.0.2 =
+- Fixed: Settup
 
-
-= 2.1.9 =
+= 1.0.1 =
 - Big Update

@@ -3,7 +3,7 @@
   "apiVersion": 3,
   "name": "yee-block/yee-pdf",
   "version": "0.1.0",
-  "title": "Cart Download PDF",
+  "title": "cart Download PDF",
   "category": "woocommerce",
   "parent": [
     "woocommerce/cart-totals-block",

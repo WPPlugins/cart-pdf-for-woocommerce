@@ -3,7 +3,7 @@
 Plugin Name: Cart & Quote PDF for WooCommerce + Drag and Drop Template Builder
 Description: Generate and download a WooCommerce cart PDF with full product details and pricing.
 Author: add-ons.org
-Version: 1.0.1
+Version: 1.0.2
 Requires Plugins: woocommerce
 Author URI: https://add-ons.org/
 License: GPL v2 or later
@@ -17,9 +17,15 @@ define( 'YEEADDONS_CART_PDF_PLUGIN_PATH', plugin_dir_path( __FILE__ ) );
 function yeeaddons_cart_pdf_init(){
     include YEEADDONS_CART_PDF_PLUGIN_PATH."backend/index.php";
 }
+add_action( 'init', "yeepdf_woocommerce_add_cart_block" );
+function yeepdf_woocommerce_add_cart_block(){
+    register_block_type( YEEADDONS_CART_PDF_PLUGIN_PATH . 'block' );
+}
 add_action( 'woocommerce_loaded', 'yeeaddons_cart_pdf_init', 10, 1 );
 register_activation_hook( __FILE__, "yeeaddons_cart_pdf_init_activation" );
 function yeeaddons_cart_pdf_init_activation(){
+    global $wpdb;
+    $pdf_creator = $wpdb->prefix.'vc_pdf_invoices';
     //install template
     $check = get_option( "yeepdf_woocommerce_cart_setup" );
     if( !$check ){   
@@ -59,7 +65,7 @@ function yeeaddons_cart_pdf_init_activation(){
             if($type == "cart_pdf"){
                 $atts_data = array(
                     "enable" => 0,
-                    "label" => "Cart PDF",
+                    "label" => "Request Quote PDF",
                     "template_id" => $template_id,
                     "name" => "price-list",
                     "enable_order" => json_encode(array("cart_page")),
