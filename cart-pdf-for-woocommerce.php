@@ -3,7 +3,7 @@
 Plugin Name: Cart & Quote PDF for WooCommerce + Drag and Drop Template Builder
 Description: Generate and download a WooCommerce cart PDF with full product details and pricing.
 Author: add-ons.org
-Version: 1.1.0
+Version: 1.1.1
 Requires Plugins: woocommerce
 Author URI: https://add-ons.org/
 License: GPL v2 or later

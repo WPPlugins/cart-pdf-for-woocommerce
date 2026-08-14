@@ -2,8 +2,8 @@
 Contributors: addonsorg
 Tags: woocommerce, woo pdf, cart pdf, woocommerce cart, woocommerce pdf
 Requires at least: 2.0
-Tested up to: 7.0
-Stable tag: 1.1.0
+Tested up to: 7.1
+Stable tag: 1.1.1
 Requires PHP: 5.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -65,6 +65,9 @@ Cart PDF, Quote PDF, WooCommerce PDF, PDF Generator, Cart Summary PDF, Quote Gen
 Document include in plugin
 
 == Changelog ==
+= 1.1.1 =
+- Added: bnt download in checkout
+
 = 1.0.2 =
 - Fixed: Settup
 
