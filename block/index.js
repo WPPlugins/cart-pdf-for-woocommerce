@@ -1,1 +1,149 @@
-(()=>{"use strict";var e={n:t=>{var n=t&&t.__esModule?()=>t.default:()=>t;return e.d(n,{a:n}),n},d:(t,n)=>{for(var o in n)e.o(n,o)&&!e.o(t,o)&&Object.defineProperty(t,o,{enumerable:!0,get:n[o]})},o:(e,t)=>Object.prototype.hasOwnProperty.call(e,t)};const t=window.wp.blocks,n=window.wp.blockEditor,o=window.ReactJSXRuntime,l=window.wp.i18n,s=window.wp.components,a=window.React,i=(window.wp.data,window.wp.coreData,window.wp.apiFetch);var c=e.n(i);const r=JSON.parse('{"UU":"yee-block/yee-pdf"}'),d=(0,o.jsx)("svg",{viewBox:"0 0 24 24",xmlns:"http://www.w3.org/2000/svg","aria-hidden":"true",focusable:"false",children:(0,o.jsx)("path",{d:"M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm.5 16c0 .3-.2.5-.5.5H5c-.3 0-.5-.2-.5-.5V7h15v12zM9 10H7v2h2v-2zm0 4H7v2h2v-2zm4-4h-2v2h2v-2zm4 0h-2v2h2v-2zm-4 4h-2v2h2v-2zm4 0h-2v2h2v-2z"})});(0,t.registerBlockType)(r.UU,{edit:function({attributes:e,setAttributes:t}){const{yeepdf_title:i,yeepdf_template_id:r}=e,[d,p]=((new Date).getFullYear().toString(),(0,a.useState)()),w=[{value:0,label:(0,l.__)("Select a PDF Template")}];c()({path:"/wp/v2/yeepdf"}).then((e=>{for(let[t,n]of Object.entries(e))w.push({value:n.id,label:n.title.rendered})}));const[u,h]=(0,a.useState)(w);return(0,o.jsxs)(o.Fragment,{children:[(0,o.jsx)(n.InspectorControls,{children:(0,o.jsxs)(s.PanelBody,{title:(0,l.__)("Settings","copyright-date-block"),children:[(0,o.jsx)(s.TextControl,{__nextHasNoMarginBottom:!0,__next40pxDefaultSize:!0,value:i||"Generate PDF",onChange:e=>t({yeepdf_title:e})}),(0,o.jsx)(s.SelectControl,{label:"Select a PDF Template",value:r||"",options:u,onChange:e=>t({yeepdf_template_id:e})})]})}),(0,o.jsxs)("div",{...(0,n.useBlockProps)(),children:[" ",(0,o.jsx)("button",{class:"wc-block-components-button wp-element-button",children:i})]})]})},icon:d,save:function({attributes:e}){const{yeepdf_title:t,yeepdf_template_id:l}=e;if(t)return(0,o.jsxs)("div",{...n.useBlockProps.save(),children:[" ",(0,o.jsx)("button",{class:"wc-block-components-button wp-element-button",children:t})]})}})})();
+(function() {
+    "use strict";
+
+    var blocks = window.wp.blocks;
+    var el = window.wp.element.createElement;
+    var Fragment = window.wp.element.Fragment;
+    var useState = window.wp.element.useState;
+    var useEffect = window.wp.element.useEffect;
+    var blockEditor = window.wp.blockEditor;
+    var components = window.wp.components;
+    var i18n = window.wp.i18n;
+    var apiFetch = window.wp.apiFetch;
+
+    var __ = i18n.__;
+    var InspectorControls = blockEditor.InspectorControls;
+    var useBlockProps = blockEditor.useBlockProps;
+    var PanelBody = components.PanelBody;
+    var ToggleControl = components.ToggleControl;
+    var TextControl = components.TextControl;
+    var SelectControl = components.SelectControl;
+
+    var blockIcon = el("svg", {
+        viewBox: "0 0 24 24",
+        xmlns: "http://www.w3.org/2000/svg",
+        "aria-hidden": "true",
+        focusable: "false"
+    }, el("path", {
+        d: "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm.5 16c0 .3-.2.5-.5.5H5c-.3 0-.5-.2-.5-.5V7h15v12zM9 10H7v2h2v-2zm0 4H7v2h2v-2zm4-4h-2v2h2v-2zm4 0h-2v2h2v-2zm-4 4h-2v2h2v-2zm4 0h-2v2h2v-2z"
+    }));
+
+    blocks.registerBlockType("yee-block/yee-pdf", {
+        title: __("Cart PDF & Quote Buttons", "cart-pdf-for-woocommerce"),
+        icon: blockIcon,
+        category: "woocommerce",
+        edit: function(props) {
+            var attributes = props.attributes;
+            var setAttributes = props.setAttributes;
+
+            var enableDownload = attributes.enable_download_pdf !== false;
+            var downloadTitle  = attributes.yeepdf_title || __("Download quote PDF", "cart-pdf-for-woocommerce");
+            var enableQuote    = attributes.enable_request_quote !== false;
+            var quoteLabel     = attributes.quote_button_label || __("Request a quote", "cart-pdf-for-woocommerce");
+            var templateId     = attributes.yeepdf_template_id || "";
+
+            var templateState = useState([{ value: "", label: __("Default Template", "cart-pdf-for-woocommerce") }]);
+            var templateOptions = templateState[0];
+            var setTemplateOptions = templateState[1];
+
+            useEffect(function() {
+                if (apiFetch) {
+                    apiFetch({ path: "/wp/v2/yeepdf" }).then(function(posts) {
+                        if (posts && Array.isArray(posts)) {
+                            var opts = [{ value: "", label: __("Default Template", "cart-pdf-for-woocommerce") }];
+                            posts.forEach(function(p) {
+                                opts.push({
+                                    value: String(p.id),
+                                    label: p.title && p.title.rendered ? p.title.rendered : ("Template #" + p.id)
+                                });
+                            });
+                            setTemplateOptions(opts);
+                        }
+                    }).catch(function() {
+                        // ignore if endpoint not available
+                    });
+                }
+            }, []);
+
+            var blockProps = useBlockProps({
+                className: "yeepdf-block-editor-preview",
+                style: {
+                    display: "flex",
+                    gap: "10px",
+                    flexWrap: "wrap",
+                    margin: "12px 0",
+                    padding: "10px",
+                    background: "#f8f9fa",
+                    border: "1px dashed #c3c4c7",
+                    borderRadius: "4px"
+                }
+            });
+
+            return el(Fragment, null,
+                el(InspectorControls, null,
+                    // Download PDF Section
+                    el(PanelBody, { title: __("Download PDF Button", "cart-pdf-for-woocommerce"), initialOpen: true },
+                        el(ToggleControl, {
+                            label: __("Enable Download PDF Button", "cart-pdf-for-woocommerce"),
+                            checked: enableDownload,
+                            onChange: function(val) {
+                                setAttributes({ enable_download_pdf: val });
+                            }
+                        }),
+                        enableDownload && el(TextControl, {
+                            label: __("Download Button Label", "cart-pdf-for-woocommerce"),
+                            value: downloadTitle,
+                            onChange: function(val) {
+                                setAttributes({ yeepdf_title: val });
+                            }
+                        }),
+                        enableDownload && el(SelectControl, {
+                            label: __("PDF Template", "cart-pdf-for-woocommerce"),
+                            value: templateId,
+                            options: templateOptions,
+                            onChange: function(val) {
+                                setAttributes({ yeepdf_template_id: val });
+                            }
+                        })
+                    ),
+                    // Request a Quote Section
+                    el(PanelBody, { title: __("Request a Quote Button", "cart-pdf-for-woocommerce"), initialOpen: true },
+                        el(ToggleControl, {
+                            label: __("Enable Request a Quote Button", "cart-pdf-for-woocommerce"),
+                            checked: enableQuote,
+                            onChange: function(val) {
+                                setAttributes({ enable_request_quote: val });
+                            }
+                        }),
+                        enableQuote && el(TextControl, {
+                            label: __("Quote Button Label", "cart-pdf-for-woocommerce"),
+                            value: quoteLabel,
+                            onChange: function(val) {
+                                setAttributes({ quote_button_label: val });
+                            }
+                        })
+                    )
+                ),
+                // Editor Visual Preview
+                el("div", blockProps,
+                    enableDownload && el("button", {
+                        type: "button",
+                        className: "wc-block-components-button wp-element-button yeepdf-btn-download-pdf",
+                        style: { pointerEvents: "none" }
+                    }, downloadTitle),
+                    enableQuote && el("button", {
+                        type: "button",
+                        className: "wc-block-components-button wp-element-button yeepdf-btn-request-quote",
+                        style: { pointerEvents: "none", background: "#f0f0f1", color: "#1d2327", border: "1px solid #8c8f94" }
+                    }, quoteLabel),
+                    (!enableDownload && !enableQuote) && el("span", {
+                        style: { color: "#646970", fontSize: "12px", fontStyle: "italic" }
+                    }, __("Both buttons are currently disabled in block settings.", "cart-pdf-for-woocommerce"))
+                )
+            );
+        },
+        save: function() {
+            return null; // Dynamic render
+        }
+    });
+})();

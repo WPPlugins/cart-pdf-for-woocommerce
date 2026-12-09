@@ -1,0 +1,293 @@
+/**
+ * Modern Quote Request Modal Styles
+ */
+.single-product .yeepdf-product-buttons {
+    padding-top: 15px;
+}
+
+.cart-pdf-modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.65);
+    backdrop-filter: blur(4px);
+    z-index: 999999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    box-sizing: border-box;
+    animation: cartPdfFadeIn 0.25s ease-out;
+}
+
+@keyframes cartPdfFadeIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+.cart-pdf-modal-container {
+    background: #ffffff;
+    border-radius: 12px;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2);
+    width: 100%;
+    max-width: 540px;
+    max-height: 90vh;
+    overflow-y: auto;
+    box-sizing: border-box;
+    position: relative;
+    animation: cartPdfSlideUp 0.25s ease-out;
+}
+
+@keyframes cartPdfSlideUp {
+    from {
+        transform: translateY(20px);
+        opacity: 0;
+    }
+
+    to {
+        transform: translateY(0);
+        opacity: 1;
+    }
+}
+
+.cart-pdf-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 24px;
+    border-bottom: 1px solid #edf2f7;
+}
+
+.cart-pdf-modal-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.cart-pdf-modal-icon {
+    font-size: 24px;
+    width: 24px;
+    height: 24px;
+    color: #2271b1;
+}
+
+.cart-pdf-modal-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    color: #1a202c;
+}
+
+.cart-pdf-modal-close {
+    background: transparent;
+    border: none;
+    font-size: 26px;
+    line-height: 1;
+    color: #718096;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 6px;
+    transition: all 0.2s ease;
+}
+
+.cart-pdf-modal-close:hover {
+    color: #1a202c;
+    background: #f7fafc;
+}
+
+.cart-pdf-modal-body {
+    padding: 24px;
+}
+
+.cart-pdf-modal-description {
+    margin: 0 0 20px;
+    font-size: 14px;
+    color: #4a5568;
+    line-height: 1.5;
+}
+
+.cart-pdf-notice {
+    padding: 12px 16px;
+    border-radius: 6px;
+    font-size: 14px;
+    margin-bottom: 18px;
+    line-height: 1.4;
+}
+
+.cart-pdf-notice.notice-success {
+    background: #def7ec;
+    color: #03543f;
+    border: 1px solid #bcf0da;
+}
+
+.cart-pdf-notice.notice-error {
+    background: #fde8e8;
+    color: #9b1c1c;
+    border: 1px solid #fbd5d5;
+}
+
+.cart-pdf-form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin-bottom: 14px;
+}
+
+@media (max-width: 500px) {
+    .cart-pdf-form-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.cart-pdf-form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.cart-pdf-form-group.cart-pdf-full-width {
+    grid-column: 1 / -1;
+    margin-bottom: 16px;
+}
+
+.cart-pdf-form-group label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #2d3748;
+}
+
+.cart-pdf-form-group label .required {
+    color: #e53e3e;
+}
+
+.cart-pdf-form-group input,
+.cart-pdf-form-group textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #cbd5e0;
+    border-radius: 6px;
+    font-size: 14px;
+    color: #1a202c;
+    background: #ffffff;
+    box-sizing: border-box;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.cart-pdf-form-group input:focus,
+.cart-pdf-form-group textarea:focus {
+    outline: none;
+    border-color: #3182ce;
+    box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.2);
+}
+
+.cart-pdf-form-actions {
+    margin-top: 10px;
+    display: flex;
+    justify-content: flex-end;
+}
+
+.cart-pdf-btn-submit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px 24px !important;
+    font-size: 15px !important;
+    font-weight: 600 !important;
+    border-radius: 6px !important;
+    cursor: pointer;
+    width: 100%;
+}
+
+.cart-pdf-btn-submit .btn-spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid #ffffff;
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: cartPdfSpin 0.7s linear infinite;
+}
+
+@keyframes cartPdfSpin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+/* Dual Buttons Layout (Download Quote PDF + Request a Quote) */
+.yeepdf-buttons-container {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 12px 0;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.yeepdf-buttons-container.single-button {
+    grid-template-columns: 1fr;
+}
+
+@media (max-width: 520px) {
+    .yeepdf-buttons-container {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+}
+
+.yeepdf-btn-download-pdf {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    background-color: #000000 !important;
+    color: #ffffff !important;
+    border: 1px solid #000000 !important;
+    padding: 12px 18px !important;
+    border-radius: 4px !important;
+    font-weight: 500 !important;
+    font-size: 14px !important;
+    text-decoration: none !important;
+    transition: all 0.2s ease;
+    cursor: pointer;
+    box-sizing: border-box;
+    line-height: 1.4 !important;
+}
+
+.yeepdf-btn-download-pdf:hover {
+    background-color: #2b2b2b !important;
+    color: #ffffff !important;
+    border-color: #2b2b2b !important;
+}
+
+.yeepdf-btn-request-quote {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    border: 1px solid #000000 !important;
+    padding: 12px 18px !important;
+    border-radius: 4px !important;
+    font-weight: 500 !important;
+    font-size: 14px !important;
+    text-decoration: none !important;
+    transition: all 0.2s ease;
+    cursor: pointer;
+    box-sizing: border-box;
+    line-height: 1.4 !important;
+}
+
+.yeepdf-btn-request-quote:hover {
+    background-color: #f7f7f7 !important;
+    color: #000000 !important;
+    border-color: #000000 !important;
+}

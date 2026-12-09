@@ -2,8 +2,8 @@
   "$schema": "https://schemas.wp.org/trunk/block.json",
   "apiVersion": 3,
   "name": "yee-block/yee-pdf",
-  "version": "0.1.0",
-  "title": "cart Download PDF",
+  "version": "0.2.0",
+  "title": "Cart PDF & Quote Buttons",
   "category": "woocommerce",
   "parent": [
     "woocommerce/cart-totals-block",
@@ -11,19 +11,32 @@
     "woocommerce/checkout",
     "woocommerce/checkout-totals-block"
   ],
-  "description": "Cart Download PDF",
+  "description": "Download PDF Quote and Request a Quote buttons for WooCommerce Cart and Checkout blocks.",
   "example": {},
   "supports": {},
   "attributes": {
+    "enable_download_pdf": {
+      "type": "boolean",
+      "default": true
+    },
     "yeepdf_title": {
       "type": "string",
-      "default": "Generate PDF"
+      "default": "Download quote PDF"
+    },
+    "enable_request_quote": {
+      "type": "boolean",
+      "default": true
+    },
+    "quote_button_label": {
+      "type": "string",
+      "default": "Request a quote"
     },
     "yeepdf_template_id": {
-      "type": "string"
+      "type": "string",
+      "default": ""
     }
   },
-  "textdomain": "copyright-date-block",
+  "textdomain": "cart-pdf-for-woocommerce",
   "editorScript": "file:./index.js",
   "render": "file:./render.php"
 }
