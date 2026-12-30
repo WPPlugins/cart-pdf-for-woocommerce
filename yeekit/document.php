@@ -463,6 +463,10 @@ if (!class_exists('Yeekit_Document_Addons')) {
                 $yeekit_addons = get_transient("yeekit_addons_" . $add_on);
                 if ($yeekit_addons === false) {
                     $rs = wp_remote_get("https://cdn.add-ons.org/plugins.php?type=" . $add_on);
+                    // No answer (offline server, blocked requests): an empty list, not a fatal error
+                    if (is_wp_error($rs) || empty($rs['body'])) {
+                        return array();
+                    }
                     $data = $rs['body'];
                     set_transient("yeekit_addons_" . $add_on, $data, 86400);
                     return json_decode($data, true);
@@ -473,6 +477,9 @@ if (!class_exists('Yeekit_Document_Addons')) {
                 $yeekit_addons = get_transient("yeekit_addons");
                 if ($yeekit_addons === false) {
                     $rs = wp_remote_get("https://cdn.add-ons.org/plugins.php");
+                    if (is_wp_error($rs) || empty($rs['body'])) {
+                        return array();
+                    }
                     $data = $rs['body'];
                     set_transient("yeekit_addons", $data,  86400);
                     return json_decode($data, true);

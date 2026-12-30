@@ -1,24 +1,29 @@
+/**
+ * Checkout page: the PDF prints the name and address the customer has typed in the checkout form.
+ * The fields travel in the body of a POST request (never in the address, which ends up in logs and history).
+ */
 jQuery(document).ready(function ($) {
-    $(document).on('click', '.yeepdf-button-download a', function (e) {
+    $(document).on('click', '.yeepdf-btn-download-pdf', function (e) {
         var $link = $(this);
-        var originalHref = $link.attr('href');
-        if (!originalHref) return;
+        var href = $link.attr('href');
+        if (!href) return;
 
         // Collect fields from either classic checkout form or block checkout inputs in the DOM
         var fields = {};
-        
-        $('input, select, textarea').each(function() {
+
+        $('form.checkout, .wc-block-checkout, .wp-block-woocommerce-checkout').find('input, select, textarea').each(function () {
             var $el = $(this);
-            var id = $el.attr('id');
-            var name = $el.attr('name');
-            
-            if (!id && !name) return;
-            
-            var key = id || name;
-            
+            var key = $el.attr('id') || $el.attr('name');
+
+            if (!key || $el.is(':password') || $el.is(':file')) return;
+
             // Normalize hyphenated block checkout keys to underscore (e.g., billing-first_name -> billing_first_name)
             var cleanKey = key.replace(/-/g, '_');
-            
+            // The block checkout names its email field "email"
+            if (cleanKey === 'email') {
+                cleanKey = 'billing_email';
+            }
+
             if (cleanKey.indexOf('billing_') === 0 || cleanKey.indexOf('shipping_') === 0 || cleanKey === 'order_comments') {
                 if ($el.is(':checkbox') || $el.is(':radio')) {
                     if ($el.is(':checked')) {
@@ -37,14 +42,13 @@ jQuery(document).ready(function ($) {
 
         e.preventDefault();
 
-        // Serialize into query parameters
-        var formData = $.param(fields);
-        var newHref = originalHref;
-        if (formData) {
-            newHref += (originalHref.indexOf('?') !== -1 ? '&' : '?') + formData;
-        }
-
-        // Open in new tab to trigger the PDF download
-        window.open(newHref, '_blank');
+        // Post the fields to the PDF address in a new tab
+        var $post = $('<form method="post" target="_blank" style="display:none;"></form>').attr('action', href);
+        $.each(fields, function (name, value) {
+            $('<input type="hidden" />').attr('name', name).val(value == null ? '' : value).appendTo($post);
+        });
+        $post.appendTo('body');
+        $post.trigger('submit');
+        $post.remove();
     });
 });

@@ -38,6 +38,7 @@ class Yeeaddons_Cart_PDF_Quote_CPT
 
         // Exclude internal quote notes from standard WP comments screen
         add_filter('comments_clauses', array($this, 'exclude_quote_notes_from_queries'), 10, 2);
+        add_filter('comment_feed_where', array($this, 'exclude_quote_notes_from_feed'));
     }
 
     /**
@@ -74,8 +75,8 @@ class Yeeaddons_Cart_PDF_Quote_CPT
     {
         check_ajax_referer('cart_quote_admin_nonce', 'nonce');
 
-        if (!current_user_can('edit_posts') && !current_user_can('edit_shop_orders') && !current_user_can('manage_woocommerce')) {
-            wp_send_json_error(array('message' => __('Permission denied.', 'cart-pdf-for-woocommerce')));
+        if (!current_user_can('manage_woocommerce')) {
+            wp_send_json_error(array('message' => __('Permission denied.', 'cart-pdf-for-woocommerce')), 403);
         }
 
         $term = isset($_GET['term']) ? sanitize_text_field(wp_unslash($_GET['term'])) : '';
@@ -214,7 +215,26 @@ class Yeeaddons_Cart_PDF_Quote_CPT
             'show_in_menu'       => 'woocommerce',
             'query_var'          => false,
             'rewrite'            => false,
-            'capability_type'    => 'post',
+            // Quotes hold customer details and negotiated prices: shop managers only
+            // (with the default "post" capabilities every Contributor could list and open them).
+            'capability_type'    => 'cart_quote',
+            'capabilities'       => array(
+                'edit_post'              => 'manage_woocommerce',
+                'read_post'              => 'manage_woocommerce',
+                'delete_post'            => 'manage_woocommerce',
+                'edit_posts'             => 'manage_woocommerce',
+                'edit_others_posts'      => 'manage_woocommerce',
+                'publish_posts'          => 'manage_woocommerce',
+                'read_private_posts'     => 'manage_woocommerce',
+                'delete_posts'           => 'manage_woocommerce',
+                'delete_private_posts'   => 'manage_woocommerce',
+                'delete_published_posts' => 'manage_woocommerce',
+                'delete_others_posts'    => 'manage_woocommerce',
+                'edit_private_posts'     => 'manage_woocommerce',
+                'edit_published_posts'   => 'manage_woocommerce',
+                'create_posts'           => 'manage_woocommerce',
+            ),
+            'map_meta_cap'       => false,
             'has_archive'        => false,
             'hierarchical'       => false,
             'menu_position'      => 56,
@@ -299,7 +319,8 @@ class Yeeaddons_Cart_PDF_Quote_CPT
         $cart_items       = get_post_meta($post_id, '_cart_items', true);
         $total_amount     = get_post_meta($post_id, '_total_amount', true);
         $valid_until      = get_post_meta($post_id, '_valid_until', true);
-        $pdf_url          = get_post_meta($post_id, '_pdf_url', true);
+        // Always the PDF of this quote (the link saved with the request was the customer's live cart).
+        $pdf_url          = ('quote_pdf' === $column) ? self::get_quote_pdf_url($post_id) : '';
 
         $quote_status     = get_post_meta($post_id, '_quote_status', true);
         if (empty($quote_status)) {
@@ -470,24 +491,95 @@ class Yeeaddons_Cart_PDF_Quote_CPT
     }
 
     /**
-     * Get dynamic Quote PDF URL.
+     * PDF template of a quote: its own, or the default of the store.
      */
-    public static function get_quote_pdf_url($quote_id)
+    public static function get_quote_template_id($quote_id)
     {
-        $template_id = get_post_meta($quote_id, '_template_id', true);
-        if (empty($template_id)) {
-            $template_id = get_option('cart_pdf_template_id', get_option('yeepdf_woocommerce_cart_setup', 0));
+        $template_id = absint(get_post_meta($quote_id, '_template_id', true));
+        if (!$template_id || 'yeepdf' !== get_post_type($template_id)) {
+            $template_id = yeeaddons_cart_pdf_get_default_template_id();
         }
+        return $template_id;
+    }
+
+    /**
+     * Get dynamic Quote PDF URL.
+     *
+     * @param int  $quote_id Quote id.
+     * @param bool $with_key Add the key of the quote: the link then also works for the customer
+     *                       (without it only shop managers can open the PDF).
+     */
+    public static function get_quote_pdf_url($quote_id, $with_key = false)
+    {
+        $template_id = self::get_quote_template_id($quote_id);
         if ($template_id > 0) {
-            $raw_url = add_query_arg(array(
-                'pdf_preview'   => 'preview',
-                'preview'       => 1,
-                'id'            => $template_id,
-                'cart_quote_id' => $quote_id,
-            ), get_home_url());
-            return wp_nonce_url($raw_url, 'yeepdf');
+            $args = array('cart_quote_id' => $quote_id);
+            if ($with_key) {
+                $args['quote_key'] = yeeaddons_cart_pdf_get_quote_key($quote_id);
+            }
+            return yeeaddons_cart_pdf_get_pdf_url($template_id, $args);
         }
-        return get_post_meta($quote_id, '_pdf_url', true);
+        return '';
+    }
+
+    /**
+     * Make the PDF of a quote as a file, inside this request (no HTTP call, so it works for emails).
+     * The caller deletes the file when it is done with it.
+     *
+     * @param int $quote_id Quote id.
+     * @return string|false Path of the file.
+     */
+    public static function create_quote_pdf_file($quote_id)
+    {
+        $quote_id    = absint($quote_id);
+        $template_id = self::get_quote_template_id($quote_id);
+        if (!$quote_id || !$template_id || !yeeaddons_cart_pdf_is_ready() || 'cart_quote' !== get_post_type($quote_id)) {
+            return false;
+        }
+
+        $file = false;
+        yeeaddons_cart_pdf_render_quote_id($quote_id);
+        try {
+            $file = Yeepdf_Create_PDF::pdf_creator_preview(array(
+                'id_template' => $template_id,
+                'type'        => 'upload',
+                'name'        => 'Quote-' . $quote_id,
+            ));
+        } catch (\Throwable $e) {
+            $file = false;
+            if (function_exists('wc_get_logger')) {
+                wc_get_logger()->error('Quote PDF #' . $quote_id . ': ' . $e->getMessage(), array('source' => 'cart-pdf-for-woocommerce'));
+            }
+        }
+        yeeaddons_cart_pdf_render_quote_id(0);
+
+        if (is_array($file) && !empty($file['path']) && file_exists($file['path']) && filesize($file['path']) > 0) {
+            return $file['path'];
+        }
+        return false;
+    }
+
+    /**
+     * Delete a file made by create_quote_pdf_file(), and its random folder when it is empty.
+     */
+    public static function delete_quote_pdf_file($path)
+    {
+        $upload_dir = wp_upload_dir();
+        $path       = wp_normalize_path((string) $path);
+        if ('' === $path || 0 !== strpos($path, wp_normalize_path(trailingslashit($upload_dir['basedir']))) || !preg_match('/\/Quote-\d+\.pdf$/', $path)) {
+            return;
+        }
+        if (file_exists($path)) {
+            wp_delete_file($path);
+        }
+        $dir = dirname($path);
+        // The builder saves each file in its own random folder (15 characters): remove it when nothing is left in it.
+        if (is_dir($dir) && preg_match('/^[0-9a-z_]{15}$/', basename($dir))) {
+            $left = array_diff((array) scandir($dir), array('.', '..'));
+            if (empty($left)) {
+                rmdir($dir); //phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+            }
+        }
     }
 
     /**
@@ -553,16 +645,29 @@ class Yeeaddons_Cart_PDF_Quote_CPT
         global $wpdb;
 
         // Do not alter if specifically querying quote_note
-        if (isset($wp_comment_query->query_vars['type']) && 'quote_note' === $wp_comment_query->query_vars['type']) {
+        $types = array();
+        foreach (array('type', 'type__in') as $type_key) {
+            if (!empty($wp_comment_query->query_vars[$type_key])) {
+                $types = array_merge($types, (array) $wp_comment_query->query_vars[$type_key]);
+            }
+        }
+        if (in_array('quote_note', $types, true)) {
             return $clauses;
         }
 
-        // If in admin comments list or general comments query, exclude quote_note
-        if (is_admin() || empty($wp_comment_query->query_vars['type'])) {
-            $clauses['where'] .= $wpdb->prepare(" AND {$wpdb->comments}.comment_type != %s", 'quote_note');
-        }
+        // Every other comments query (lists, widgets, "all" types) leaves the notes out: they hold customer details
+        $clauses['where'] .= ($clauses['where'] ? ' AND ' : '') . $wpdb->prepare("{$wpdb->comments}.comment_type != %s", 'quote_note');
 
         return $clauses;
+    }
+
+    /**
+     * The comments feed of the site (/comments/feed/) is built without WP_Comment_Query:
+     * keep the quote notes (customer name, email address, totals) out of it too.
+     */
+    public function exclude_quote_notes_from_feed($where)
+    {
+        return $where . ($where ? ' AND ' : '') . " comment_type != 'quote_note' ";
     }
 
     /**
@@ -681,14 +786,19 @@ class Yeeaddons_Cart_PDF_Quote_CPT
     {
         check_ajax_referer('cart_quote_admin_nonce', 'nonce');
 
-        if (!current_user_can('edit_posts') && !current_user_can('edit_shop_orders') && !current_user_can('manage_woocommerce')) {
-            wp_send_json_error(array('message' => __('Permission denied.', 'cart-pdf-for-woocommerce')));
+        if (!current_user_can('manage_woocommerce')) {
+            wp_send_json_error(array('message' => __('Permission denied.', 'cart-pdf-for-woocommerce')), 403);
         }
 
         $post_id = isset($_POST['post_id']) ? absint($_POST['post_id']) : 0;
         $content = isset($_POST['note']) ? sanitize_textarea_field(wp_unslash($_POST['note'])) : '';
 
-        if (!$post_id || empty($content)) {
+        // Notes belong to quotes only, never to another post of the site.
+        if (!$post_id || 'cart_quote' !== get_post_type($post_id)) {
+            wp_send_json_error(array('message' => __('Invalid Quote ID.', 'cart-pdf-for-woocommerce')));
+        }
+
+        if (empty($content)) {
             wp_send_json_error(array('message' => __('Note cannot be empty.', 'cart-pdf-for-woocommerce')));
         }
 
@@ -709,12 +819,15 @@ class Yeeaddons_Cart_PDF_Quote_CPT
     {
         check_ajax_referer('cart_quote_admin_nonce', 'nonce');
 
-        if (!current_user_can('edit_posts') && !current_user_can('edit_shop_orders') && !current_user_can('manage_woocommerce')) {
-            wp_send_json_error(array('message' => __('Permission denied.', 'cart-pdf-for-woocommerce')));
+        if (!current_user_can('manage_woocommerce')) {
+            wp_send_json_error(array('message' => __('Permission denied.', 'cart-pdf-for-woocommerce')), 403);
         }
 
         $note_id = isset($_POST['note_id']) ? absint($_POST['note_id']) : 0;
-        if (!$note_id) {
+        $note    = $note_id ? get_comment($note_id) : null;
+
+        // Only a note of a quote can be deleted here, never a comment of the site.
+        if (!$note || 'quote_note' !== $note->comment_type || 'cart_quote' !== get_post_type($note->comment_post_ID)) {
             wp_send_json_error(array('message' => __('Invalid note ID.', 'cart-pdf-for-woocommerce')));
         }
 
@@ -759,7 +872,8 @@ class Yeeaddons_Cart_PDF_Quote_CPT
             $chk_price = 0.0;
             $chk_pid = isset($item_chk['product_id']) ? (int) $item_chk['product_id'] : (isset($item_chk['id']) ? (int) $item_chk['id'] : 0);
 
-            if (isset($item_chk['unit_price']) && is_numeric($item_chk['unit_price']) && (float) $item_chk['unit_price'] > 0) {
+            // A price of 0 is a price (a free line), not a missing one.
+            if (isset($item_chk['unit_price']) && is_numeric($item_chk['unit_price']) && (float) $item_chk['unit_price'] >= 0) {
                 $chk_price = (float) $item_chk['unit_price'];
             } elseif (isset($item_chk['price']) && is_numeric($item_chk['price']) && (float) $item_chk['price'] > 0) {
                 $chk_price = (float) $item_chk['price'];
@@ -802,7 +916,7 @@ class Yeeaddons_Cart_PDF_Quote_CPT
                             
                             // Robust price determination
                             $unit_price = 0.0;
-                            if (isset($item['unit_price']) && is_numeric($item['unit_price']) && (float) $item['unit_price'] > 0) {
+                            if (isset($item['unit_price']) && is_numeric($item['unit_price']) && (float) $item['unit_price'] >= 0) {
                                 $unit_price = (float) $item['unit_price'];
                             } elseif (isset($item['price']) && is_numeric($item['price']) && (float) $item['price'] > 0) {
                                 $unit_price = (float) $item['price'];
@@ -836,6 +950,7 @@ class Yeeaddons_Cart_PDF_Quote_CPT
                                 </td>
                                 <td class="name" style="padding: 10px 8px; vertical-align: middle;">
                                     <input type="hidden" name="cart_quote_items[<?php echo esc_attr($index); ?>][product_id]" value="<?php echo esc_attr($product_id); ?>" />
+                                    <input type="hidden" name="cart_quote_items[<?php echo esc_attr($index); ?>][variation_id]" value="<?php echo esc_attr(isset($item['variation_id']) ? absint($item['variation_id']) : 0); ?>" />
                                     <input type="hidden" name="cart_quote_items[<?php echo esc_attr($index); ?>][image_url]" value="<?php echo esc_url($image_url); ?>" />
                                     <input type="hidden" name="cart_quote_items[<?php echo esc_attr($index); ?>][sku]" value="<?php echo esc_attr($sku); ?>" />
                                     <input type="text" class="quote-line-name-input" name="cart_quote_items[<?php echo esc_attr($index); ?>][name]" value="<?php echo esc_attr($name); ?>" placeholder="<?php esc_attr_e('Product name', 'cart-pdf-for-woocommerce'); ?>" style="width: 100%; font-weight: 600; padding: 4px 8px;" />
@@ -894,7 +1009,7 @@ class Yeeaddons_Cart_PDF_Quote_CPT
                         </tr>
                         <tr id="wc-totals-discount-row" style="<?php echo ($discount_percent > 0) ? '' : 'display:none;'; ?>">
                             <td class="label">
-                                <?php esc_html_e('Discount', 'cart-pdf-for-woocommerce'); ?> (<span id="wc-discount-percent-label"><?php echo esc_html($discount_percent); ?></span>%):
+                                <?php esc_html_e('Discount', 'cart-pdf-for-woocommerce'); ?> (<span id="wc-discount-percent-label"><?php echo esc_html(yeeaddons_cart_pdf_format_percent($discount_percent)); ?></span>%):
                                 <a href="javascript:void(0)" id="quote-remove-discount" class="quote-remove-extra-btn" title="<?php esc_attr_e('Remove discount', 'cart-pdf-for-woocommerce'); ?>">&times;</a>
                             </td>
                             <td width="1%"></td>
@@ -902,7 +1017,7 @@ class Yeeaddons_Cart_PDF_Quote_CPT
                         </tr>
                         <tr id="wc-totals-tax-row" style="<?php echo ($tax_percent > 0) ? '' : 'display:none;'; ?>">
                             <td class="label">
-                                <span id="wc-tax-label-display"><?php echo esc_html($tax_label); ?></span> (<span id="wc-tax-percent-label"><?php echo esc_html($tax_percent); ?></span>%):
+                                <span id="wc-tax-label-display"><?php echo esc_html($tax_label); ?></span> (<span id="wc-tax-percent-label"><?php echo esc_html(yeeaddons_cart_pdf_format_percent($tax_percent)); ?></span>%):
                                 <a href="javascript:void(0)" id="quote-remove-tax" class="quote-remove-extra-btn" title="<?php esc_attr_e('Remove tax', 'cart-pdf-for-woocommerce'); ?>">&times;</a>
                             </td>
                             <td width="1%"></td>
@@ -1230,14 +1345,19 @@ class Yeeaddons_Cart_PDF_Quote_CPT
 
         // Save Validity, PDF Template & Status
         if (isset($_POST['cart_quote_valid_until'])) {
-            update_post_meta($post_id, '_valid_until', sanitize_text_field(wp_unslash($_POST['cart_quote_valid_until'])));
+            $valid_until = sanitize_text_field(wp_unslash($_POST['cart_quote_valid_until']));
+            update_post_meta($post_id, '_valid_until', preg_match('/^\d{4}-\d{2}-\d{2}$/', $valid_until) ? $valid_until : '');
         }
         if (isset($_POST['cart_quote_template_id'])) {
-            update_post_meta($post_id, '_template_id', sanitize_text_field(wp_unslash($_POST['cart_quote_template_id'])));
+            $new_template_id = absint(wp_unslash($_POST['cart_quote_template_id']));
+            update_post_meta($post_id, '_template_id', ($new_template_id && 'yeepdf' === get_post_type($new_template_id)) ? $new_template_id : '');
         }
         if (isset($_POST['cart_quote_status'])) {
             $old_status = get_post_meta($post_id, '_quote_status', true);
-            $new_status = sanitize_text_field(wp_unslash($_POST['cart_quote_status']));
+            $new_status = sanitize_key(wp_unslash($_POST['cart_quote_status']));
+            if (!in_array($new_status, array('pending', 'sent', 'accepted', 'declined'), true)) {
+                $new_status = 'pending';
+            }
             update_post_meta($post_id, '_quote_status', $new_status);
 
             if ($old_status && $old_status !== $new_status) {
@@ -1252,6 +1372,11 @@ class Yeeaddons_Cart_PDF_Quote_CPT
         $tax_label        = isset($_POST['cart_quote_tax_label']) ? sanitize_text_field(wp_unslash($_POST['cart_quote_tax_label'])) : 'Tax';
         $shipping_amount  = isset($_POST['cart_quote_shipping_amount']) ? (float) sanitize_text_field(wp_unslash($_POST['cart_quote_shipping_amount'])) : 0.0;
 
+        // Keep the figures in a sane range whatever was posted
+        $discount_percent = min(100, max(0, $discount_percent));
+        $tax_percent      = max(0, $tax_percent);
+        $shipping_amount  = max(0, $shipping_amount);
+
         update_post_meta($post_id, '_discount_percent', $discount_percent);
         update_post_meta($post_id, '_tax_percent', $tax_percent);
         update_post_meta($post_id, '_tax_label', $tax_label);
@@ -1263,6 +1388,9 @@ class Yeeaddons_Cart_PDF_Quote_CPT
 
         if (isset($_POST['cart_quote_items']) && is_array($_POST['cart_quote_items'])) {
             foreach ($_POST['cart_quote_items'] as $item) { //phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+                if (!is_array($item)) {
+                    continue;
+                }
                 $name = !empty($item['name_alias']) ? sanitize_text_field(wp_unslash($item['name_alias'])) : (isset($item['name']) ? sanitize_text_field(wp_unslash($item['name'])) : '');
                 if (empty($name)) {
                     continue;
@@ -1275,11 +1403,12 @@ class Yeeaddons_Cart_PDF_Quote_CPT
 
                 $saved_items[] = array(
                     'product_id'   => isset($item['product_id']) ? absint($item['product_id']) : 0,
+                    'variation_id' => isset($item['variation_id']) ? absint($item['variation_id']) : 0,
                     'name'         => $name,
                     'quantity'     => $qty,
                     'unit_price'   => $unit_price,
                     'subtotal'     => $line_total,
-                    'image_url'    => isset($item['image_url']) ? esc_url_raw($item['image_url']) : '',
+                    'image_url'    => isset($item['image_url']) ? esc_url_raw(wp_unslash($item['image_url'])) : '',
                     'sku'          => isset($item['sku']) ? sanitize_text_field(wp_unslash($item['sku'])) : '',
                 );
             }
@@ -1297,21 +1426,8 @@ class Yeeaddons_Cart_PDF_Quote_CPT
         update_post_meta($post_id, '_tax_amount', $tax_amount);
         update_post_meta($post_id, '_total_amount', $final_total);
 
-        // Regenerate and update dynamic PDF Quote URL
-        $template_id = get_post_meta($post_id, '_template_id', true);
-        if (empty($template_id)) {
-            $template_id = get_option('cart_pdf_template_id', get_option('yeepdf_woocommerce_cart_setup', 0));
-        }
-        if ($template_id > 0) {
-            $raw_url = add_query_arg(array(
-                'pdf_preview'   => 'preview',
-                'preview'       => 1,
-                'id'            => $template_id,
-                'cart_quote_id' => $post_id,
-            ), get_home_url());
-            $pdf_url = wp_nonce_url($raw_url, 'yeepdf');
-            update_post_meta($post_id, '_pdf_url', $pdf_url);
-        }
+        // Keep the saved link in step with the quote (the list and the editor build it when needed)
+        update_post_meta($post_id, '_pdf_url', self::get_quote_pdf_url($post_id));
 
         // Log update note
         $user = wp_get_current_user();
@@ -1329,8 +1445,8 @@ class Yeeaddons_Cart_PDF_Quote_CPT
     {
         check_ajax_referer('cart_quote_admin_nonce', 'nonce');
 
-        if (!current_user_can('edit_shop_orders') && !current_user_can('manage_woocommerce')) {
-            wp_send_json_error(array('message' => __('Permission denied.', 'cart-pdf-for-woocommerce')));
+        if (!current_user_can('manage_woocommerce')) {
+            wp_send_json_error(array('message' => __('Permission denied.', 'cart-pdf-for-woocommerce')), 403);
         }
 
         $post_id = isset($_POST['post_id']) ? absint($_POST['post_id']) : 0;
@@ -1356,13 +1472,24 @@ class Yeeaddons_Cart_PDF_Quote_CPT
         }
 
         if ($sent) {
-            update_post_meta($post_id, '_quote_status', 'sent');
+            // A new request becomes "Sent to Customer"; a quote that was already accepted or declined keeps its status.
+            $status = get_post_meta($post_id, '_quote_status', true);
+            if (!in_array($status, array('sent', 'accepted', 'declined'), true)) {
+                $status = 'sent';
+                update_post_meta($post_id, '_quote_status', $status);
+            }
             $user = wp_get_current_user();
             $author_name = ($user && $user->exists()) ? $user->display_name : 'Admin';
             /* translators: %s: customer email */
-            self::add_quote_note($post_id, sprintf(__('Quote email with PDF attachment sent to %s.', 'cart-pdf-for-woocommerce'), $customer_email), $author_name);
-            /* translators: %s: customer email */
-            wp_send_json_success(array('message' => sprintf(__('Quote email has been sent successfully to %s!', 'cart-pdf-for-woocommerce'), $customer_email)));
+            $note_id = self::add_quote_note($post_id, sprintf(__('Quote email with PDF attachment sent to %s.', 'cart-pdf-for-woocommerce'), $customer_email), $author_name);
+            $note    = $note_id ? get_comment($note_id) : null;
+            // The open editor shows the new status and the new note at once: "Update" must not put the old status back.
+            wp_send_json_success(array(
+                /* translators: %s: customer email */
+                'message'   => sprintf(__('Quote email has been sent successfully to %s!', 'cart-pdf-for-woocommerce'), $customer_email),
+                'status'    => $status,
+                'note_html' => $note ? $this->render_single_note_html($note) : '',
+            ));
         } else {
             wp_send_json_error(array('message' => __('Failed to send email. Please check your WordPress email/SMTP settings or enable this email in WooCommerce > Settings > Emails.', 'cart-pdf-for-woocommerce')));
         }
@@ -1682,6 +1809,11 @@ class Yeeaddons_Cart_PDF_Quote_CPT
                 jQuery(document).ready(function($) {
                     var currencySymbol = <?php echo json_encode($currency_symbol); ?>;
 
+                    // Text of a product (name, SKU, image address) is never trusted as HTML
+                    function escHtml(text) {
+                        return $('<div>').text(text === null || text === undefined ? '' : String(text)).html().replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+                    }
+
                     function formatMoney(amount) {
                         var num = parseFloat(amount) || 0;
                         return currencySymbol + num.toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,');
@@ -1726,7 +1858,7 @@ class Yeeaddons_Cart_PDF_Quote_CPT
 
                         if (discountPercent > 0) {
                             $('#wc-totals-discount-row').show();
-                            $('#wc-discount-percent-label').text(discountPercent);
+                            $('#wc-discount-percent-label').text(Math.round(discountPercent * 100) / 100);
                             $('#wc-totals-discount').html('-' + formatMoney(discountAmount));
                         } else {
                             $('#wc-totals-discount-row').hide();
@@ -1735,7 +1867,7 @@ class Yeeaddons_Cart_PDF_Quote_CPT
                         if (taxPercent > 0) {
                             $('#wc-totals-tax-row').show();
                             $('#wc-tax-label-display').text(taxLabel);
-                            $('#wc-tax-percent-label').text(taxPercent);
+                            $('#wc-tax-percent-label').text(Math.round(taxPercent * 100) / 100);
                             $('#wc-totals-tax').html('+' + formatMoney(taxAmount));
                         } else {
                             $('#wc-totals-tax-row').hide();
@@ -1892,7 +2024,11 @@ class Yeeaddons_Cart_PDF_Quote_CPT
                     var searchTimer = null;
                     var selectedProduct = null;
 
+                    var searchSeq = 0;
+
                     function loadProducts(term) {
+                        // Only the answer to the newest search is shown: a slow answer to an older one must not replace it.
+                        var seq = ++searchSeq;
                         $('#quote-search-product-results-box').html('<div style="padding:10px 14px; color:#646970;"><span class="spinner is-active" style="float:none; margin:0 6px 0 0;"></span>Loading products...</div>').show();
 
                         $.ajax({
@@ -1905,14 +2041,17 @@ class Yeeaddons_Cart_PDF_Quote_CPT
                             },
                             dataType: 'json',
                             success: function(response) {
+                                if (seq !== searchSeq) {
+                                    return;
+                                }
                                 if (response.success && response.data.length > 0) {
                                     var html = '';
                                     $.each(response.data, function(i, item) {
-                                        var imgHtml = item.image_url ? '<img src="' + item.image_url + '" style="width:30px; height:30px; object-fit:cover; border-radius:4px; margin-right:10px; vertical-align:middle; border:1px solid #dcdcde;" />' : '<span class="dashicons dashicons-products" style="margin-right:10px; color:#8c8f94; vertical-align:middle; font-size:20px; width:20px; height:20px;"></span>';
-                                        var skuHtml = item.sku ? ' <small style="color:#646970; font-size:11px;">(SKU: ' + item.sku + ')</small>' : '';
+                                        var imgHtml = item.image_url ? '<img src="' + escHtml(item.image_url) + '" style="width:30px; height:30px; object-fit:cover; border-radius:4px; margin-right:10px; vertical-align:middle; border:1px solid #dcdcde;" />' : '<span class="dashicons dashicons-products" style="margin-right:10px; color:#8c8f94; vertical-align:middle; font-size:20px; width:20px; height:20px;"></span>';
+                                        var skuHtml = item.sku ? ' <small style="color:#646970; font-size:11px;">(SKU: ' + escHtml(item.sku) + ')</small>' : '';
                                         var varBadge = item.is_variation ? '<span style="background:#e0f2fe; color:#0369a1; font-size:10px; font-weight:700; padding:2px 6px; border-radius:3px; margin-left:6px; vertical-align:middle;">' + <?php echo json_encode(__('Variation', 'cart-pdf-for-woocommerce')); ?> + '</span>' : '';
-                                        html += '<div class="quote-search-result-item" data-product=\'' + JSON.stringify(item).replace(/'/g, "&#39;") + '\' style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; cursor:pointer; border-bottom:1px solid #f0f0f1;">' +
-                                                    '<div style="display:flex; align-items:center; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + imgHtml + '<span style="font-weight:600; color:#1d2327;">' + item.name + '</span>' + varBadge + skuHtml + '</div>' +
+                                        html += '<div class="quote-search-result-item" data-product="' + escHtml(JSON.stringify(item)) + '" style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; cursor:pointer; border-bottom:1px solid #f0f0f1;">' +
+                                                    '<div style="display:flex; align-items:center; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + imgHtml + '<span style="font-weight:600; color:#1d2327;">' + escHtml(item.name) + '</span>' + varBadge + skuHtml + '</div>' +
                                                     '<div style="font-weight:700; color:#00703c; margin-left:12px; white-space:nowrap;">' + item.formatted_price + '</div>' +
                                                 '</div>';
                                     });
@@ -1922,6 +2061,9 @@ class Yeeaddons_Cart_PDF_Quote_CPT
                                 }
                             },
                             error: function() {
+                                if (seq !== searchSeq) {
+                                    return;
+                                }
                                 $('#quote-search-product-results-box').html('<div style="padding:10px 14px; color:#d63638;">Search error. Please try again.</div>').show();
                             }
                         });
@@ -1983,11 +2125,11 @@ class Yeeaddons_Cart_PDF_Quote_CPT
                         var lineTotal = unitPrice * qty;
 
                         var thumbHtml = imageUrl ?
-                            '<img src="' + imageUrl + '" alt="" style="width: 40px; height: 40px; object-fit: cover; border-radius: 4px; border: 1px solid #dcdcde;" />' :
+                            '<img src="' + escHtml(imageUrl) + '" alt="" style="width: 40px; height: 40px; object-fit: cover; border-radius: 4px; border: 1px solid #dcdcde;" />' :
                             '<div class="wc-item-no-thumb"><span class="dashicons dashicons-products"></span></div>';
 
-                        var skuHtml = sku ? '<span class="wc-sku-badge"><strong>SKU:</strong> ' + sku + '</span>' : '';
-                        var pidHtml = productId ? '<span class="wc-pid-badge"><strong>ID:</strong> #' + productId + '</span>' : '';
+                        var skuHtml = sku ? '<span class="wc-sku-badge"><strong>SKU:</strong> ' + escHtml(sku) + '</span>' : '';
+                        var pidHtml = productId ? '<span class="wc-pid-badge"><strong>ID:</strong> #' + escHtml(productId) + '</span>' : '';
 
                         var rowHtml = `
                             <tr class="item quote-line-row" data-index="${newIndex}">
@@ -1997,10 +2139,10 @@ class Yeeaddons_Cart_PDF_Quote_CPT
                                     </div>
                                 </td>
                                 <td class="name" style="padding: 10px 8px; vertical-align: middle;">
-                                    <input type="hidden" name="cart_quote_items[${newIndex}][product_id]" value="${productId}" />
-                                    <input type="hidden" name="cart_quote_items[${newIndex}][image_url]" value="${imageUrl}" />
-                                    <input type="hidden" name="cart_quote_items[${newIndex}][sku]" value="${sku}" />
-                                    <input type="text" class="quote-line-name-input" name="cart_quote_items[${newIndex}][name]" value="${productName}" placeholder="Product name" style="width: 100%; font-weight: 600; padding: 4px 8px;" />
+                                    <input type="hidden" name="cart_quote_items[${newIndex}][product_id]" value="${escHtml(productId)}" />
+                                    <input type="hidden" name="cart_quote_items[${newIndex}][image_url]" value="${escHtml(imageUrl)}" />
+                                    <input type="hidden" name="cart_quote_items[${newIndex}][sku]" value="${escHtml(sku)}" />
+                                    <input type="text" class="quote-line-name-input" name="cart_quote_items[${newIndex}][name]" value="${escHtml(productName)}" placeholder="Product name" style="width: 100%; font-weight: 600; padding: 4px 8px;" />
                                     <div class="wc-order-item-meta" style="font-size: 11px; color: #646970; margin-top: 4px; display: flex; gap: 10px;">
                                         ${skuHtml}
                                         ${pidHtml}
@@ -2088,6 +2230,13 @@ class Yeeaddons_Cart_PDF_Quote_CPT
                                 if (response.success) {
                                     $notice.css({ background: '#def7ec', color: '#03543f', border: '1px solid #bcf0da' })
                                            .text(response.data.message).fadeIn();
+                                    if (response.data.status) {
+                                        $('#cart_quote_status').val(response.data.status);
+                                    }
+                                    if (response.data.note_html) {
+                                        $('#quote_notes_list .no-notes-item').remove();
+                                        $('#quote_notes_list').prepend(response.data.note_html);
+                                    }
                                 } else {
                                     $notice.css({ background: '#fde8e8', color: '#9b1c1c', border: '1px solid #fbd5d5' })
                                            .text(response.data.message || 'Error sending email.').fadeIn();

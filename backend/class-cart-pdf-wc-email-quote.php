@@ -18,6 +18,13 @@ class Yeeaddons_Cart_PDF_WC_Email_Quote extends WC_Email
     public $quote_id = 0;
 
     /**
+     * PDF files made for the email that is being sent (deleted after sending).
+     *
+     * @var array
+     */
+    protected $temp_files = array();
+
+    /**
      * Constructor.
      */
     public function __construct()
@@ -75,6 +82,7 @@ class Yeeaddons_Cart_PDF_WC_Email_Quote extends WC_Email
 
         if ($this->is_enabled() && $this->get_recipient()) {
             $sent = $this->send($this->get_recipient(), $this->get_subject(), $this->get_content(), $this->get_headers(), $this->get_attachments());
+            $this->delete_temp_files();
             $this->restore_locale();
             return $sent;
         }
@@ -97,6 +105,9 @@ class Yeeaddons_Cart_PDF_WC_Email_Quote extends WC_Email
     /**
      * Get email attachments.
      *
+     * The PDF is made inside this request: a loopback HTTP request has no login cookie, so the PDF
+     * endpoint refused it and the email left without its attachment.
+     *
      * @return array
      */
     public function get_attachments()
@@ -105,35 +116,32 @@ class Yeeaddons_Cart_PDF_WC_Email_Quote extends WC_Email
 
         if ('yes' === $this->get_option('attach_pdf', 'yes') && $this->quote_id) {
             require_once YEEADDONS_CART_PDF_PLUGIN_PATH . 'backend/class-cart-pdf-quote-cpt.php';
-            $pdf_url = Yeeaddons_Cart_PDF_Quote_CPT::get_quote_pdf_url($this->quote_id);
+            $file_path = Yeeaddons_Cart_PDF_Quote_CPT::create_quote_pdf_file($this->quote_id);
 
-            if (!empty($pdf_url)) {
-                $response = wp_remote_get($pdf_url, array(
-                    'timeout'   => 30,
-                    'sslverify' => false,
-                ));
-
-                if (!is_wp_error($response) && 200 === wp_remote_retrieve_response_code($response)) {
-                    $pdf_content = wp_remote_retrieve_body($response);
-                    if (!empty($pdf_content)) {
-                        $upload_dir = wp_upload_dir();
-                        $temp_dir   = $upload_dir['basedir'] . '/quote-pdfs';
-                        if (!file_exists($temp_dir)) {
-                            wp_mkdir_p($temp_dir);
-                        }
-
-                        $file_path = $temp_dir . '/Quote-' . $this->quote_id . '.pdf';
-                        file_put_contents($file_path, $pdf_content);
-
-                        if (file_exists($file_path) && filesize($file_path) > 0) {
-                            $attachments[] = $file_path;
-                        }
-                    }
-                }
+            if ($file_path) {
+                $attachments[]      = $file_path;
+                $this->temp_files[] = $file_path;
             }
         }
 
         return apply_filters('woocommerce_email_attachments', $attachments, $this->id, $this->object, $this); //phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+    }
+
+    /**
+     * The attached PDF holds customer data: it does not stay in the uploads folder after the email is sent.
+     * Return true on "yeeaddons_cart_pdf_keep_email_pdf" when a mail queue sends the email later.
+     */
+    protected function delete_temp_files()
+    {
+        $files            = $this->temp_files;
+        $this->temp_files = array();
+
+        if (apply_filters('yeeaddons_cart_pdf_keep_email_pdf', false, $this->quote_id, $files)) {
+            return;
+        }
+        foreach ($files as $file_path) {
+            Yeeaddons_Cart_PDF_Quote_CPT::delete_quote_pdf_file($file_path);
+        }
     }
 
     /**
@@ -157,9 +165,10 @@ class Yeeaddons_Cart_PDF_WC_Email_Quote extends WC_Email
 
             $cart_items       = get_post_meta($quote_id, '_cart_items', true);
             $subtotal_amount  = (float) get_post_meta($quote_id, '_subtotal_amount', true);
-            $discount_percent = (float) get_post_meta($quote_id, '_discount_percent', true);
+            // Two decimals are enough for the labels ("Discount (10%)"); the amounts are stored as they are.
+            $discount_percent = (float) yeeaddons_cart_pdf_format_percent(get_post_meta($quote_id, '_discount_percent', true));
             $discount_amount  = (float) get_post_meta($quote_id, '_discount_amount', true);
-            $tax_percent      = (float) get_post_meta($quote_id, '_tax_percent', true);
+            $tax_percent      = (float) yeeaddons_cart_pdf_format_percent(get_post_meta($quote_id, '_tax_percent', true));
             $tax_label        = get_post_meta($quote_id, '_tax_label', true);
             if (empty($tax_label)) {
                 $tax_label = 'Tax';

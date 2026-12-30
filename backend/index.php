@@ -18,9 +18,12 @@ class Yeeaddons_Cart_PDF_Woocommerce_Backend
 
         // Single product page hook
         $product_hook = get_option('cart_pdf_product_hook', 'woocommerce_after_add_to_cart_button');
-        if (!empty($product_hook)) {
+        if (!empty($product_hook) && is_string($product_hook)) {
             add_action($product_hook, array($this, 'woocommerce_single_product_buttons'));
         }
+
+        // [cart_pdf_button] prints the buttons anywhere (page builders, widgets, custom templates)
+        add_shortcode('cart_pdf_button', array($this, 'shortcode_buttons'));
     }
 
     /**
@@ -60,11 +63,24 @@ class Yeeaddons_Cart_PDF_Woocommerce_Backend
 
     /**
      * Check if PDF & Quote buttons satisfy all visibility conditions.
+     *
+     * @param int $product_id Product the buttons belong to, when they are not checked on its own page
+     *                        (shortcode with product_id, quote request sent by AJAX). 0 = current page.
      */
-    public static function is_button_visible()
+    public static function is_button_visible($product_id = 0)
     {
+        // Nothing to offer while the PDF engine (PDF for WooCommerce) is not active.
+        if (!yeeaddons_cart_pdf_is_ready()) {
+            return false;
+        }
+
+        $product_id = absint($product_id);
+        if (!$product_id && is_product()) {
+            $product_id = absint(get_queried_object_id());
+        }
+
         // 1. Hide when cart is empty (applicable on Cart/Checkout pages)
-        if (!is_product() && 'yes' === get_option('cart_pdf_hide_empty_cart', 'yes')) {
+        if (!$product_id && 'yes' === get_option('cart_pdf_hide_empty_cart', 'yes')) {
             if (function_exists('WC') && WC()->cart && WC()->cart->is_empty()) {
                 return false;
             }
@@ -146,9 +162,8 @@ class Yeeaddons_Cart_PDF_Woocommerce_Backend
                     $cart_has_prod = false;
                     $target_pids   = is_array($val) ? array_map('absint', $val) : (empty($val) ? array() : array(absint($val)));
                     if (!empty($target_pids)) {
-                        if (is_product()) {
-                            global $post;
-                            $cur_pid = $post ? absint($post->ID) : 0;
+                        if ($product_id) {
+                            $cur_pid = $product_id;
                             if (in_array($cur_pid, $target_pids, true)) {
                                 $cart_has_prod = true;
                             }
@@ -171,9 +186,8 @@ class Yeeaddons_Cart_PDF_Woocommerce_Backend
                     $cart_has_cat   = false;
                     $target_cat_ids = is_array($val) ? array_map('absint', $val) : (empty($val) ? array() : array(absint($val)));
                     if (!empty($target_cat_ids)) {
-                        if (is_product()) {
-                            global $post;
-                            $cur_pid = $post ? absint($post->ID) : 0;
+                        if ($product_id) {
+                            $cur_pid = $product_id;
                             if ($cur_pid > 0) {
                                 $item_cat_ids = wc_get_product_term_ids($cur_pid, 'product_cat');
                                 if (array_intersect($item_cat_ids, $target_cat_ids)) {
@@ -200,7 +214,7 @@ class Yeeaddons_Cart_PDF_Woocommerce_Backend
                 case 'coupon':
                     if (function_exists('WC') && WC()->cart) {
                         $coupons = WC()->cart->get_applied_coupons();
-                        if (empty($val)) {
+                        if (empty($val) || !is_string($val)) {
                             $has_coupon = !empty($coupons);
                             $is_match   = ('is_not_applied' === $operator) ? !$has_coupon : $has_coupon;
                         } else {
@@ -229,6 +243,80 @@ class Yeeaddons_Cart_PDF_Woocommerce_Backend
     }
 
     /**
+     * Print the button container. One place for the cart, checkout, product page and shortcode.
+     *
+     * @param array $args template_id, download, quote, download_label, quote_label, class, product_id.
+     */
+    public static function render_buttons($args)
+    {
+        $args = wp_parse_args($args, array(
+            'template_id'    => yeeaddons_cart_pdf_get_default_template_id(),
+            'download'       => true,
+            'quote'          => true,
+            'download_label' => '',
+            'quote_label'    => '',
+            'class'          => '',
+            'product_id'     => 0,
+        ));
+
+        if (empty($args['template_id']) || (!$args['download'] && !$args['quote'])) {
+            return;
+        }
+
+        $product_id = absint($args['product_id']);
+        $url_args   = $product_id ? array('product_id' => $product_id) : array();
+        $nonce_url  = yeeaddons_cart_pdf_get_pdf_url($args['template_id'], $url_args);
+
+        if ($args['quote'] && class_exists('Yeeaddons_Cart_PDF_Quote_Handler')) {
+            Yeeaddons_Cart_PDF_Quote_Handler::require_modal();
+        }
+        ?>
+        <div class="yeepdf-buttons-container <?php echo $product_id ? 'yeepdf-product-buttons ' : ''; ?><?php echo ($args['download'] && $args['quote']) ? 'dual-buttons' : 'single-button'; ?>"<?php echo $product_id ? ' style="margin-top: 15px; margin-bottom: 15px;"' : ''; ?>>
+            <?php if ($args['download']) : ?>
+                <a href="<?php echo esc_url($nonce_url); ?>" download class="yeepdf-btn-download-pdf <?php echo esc_attr($args['class']); ?>"<?php echo $product_id ? ' data-product-id="' . esc_attr($product_id) . '"' : ''; ?>><?php echo esc_html($args['download_label']); ?></a>
+            <?php endif; ?>
+            <?php if ($args['quote']) : ?>
+                <a href="#cart-pdf-quote-modal" class="yeepdf-btn-request-quote yeepdf-trigger-quote-modal <?php echo esc_attr($args['class']); ?>"<?php echo $product_id ? ' data-product-id="' . esc_attr($product_id) . '"' : ''; ?>><?php echo esc_html($args['quote_label']); ?></a>
+            <?php endif; ?>
+        </div>
+        <?php
+    }
+
+    /**
+     * Labels, switches and CSS class of the cart / checkout buttons, from the settings page.
+     */
+    public static function get_cart_button_args()
+    {
+        return array(
+            'template_id'    => yeeaddons_cart_pdf_get_default_template_id(),
+            'download'       => ('yes' === get_option('cart_pdf_enable_download', 'yes')),
+            'quote'          => ('yes' === get_option('cart_pdf_quote_enable', 'yes')),
+            'download_label' => get_option('cart_pdf_button_label', __('Download quote PDF', 'cart-pdf-for-woocommerce')),
+            'quote_label'    => get_option('cart_pdf_quote_button_label', __('Request a quote', 'cart-pdf-for-woocommerce')),
+            'class'          => get_option('cart_pdf_button_class', 'button alt wp-element-button'),
+        );
+    }
+
+    /**
+     * Labels, switches and CSS class of the product page buttons, from the settings page.
+     */
+    public static function get_product_button_args($product_id)
+    {
+        $prod_download_label = get_option('cart_pdf_product_download_label', '');
+        $prod_quote_label    = get_option('cart_pdf_product_quote_label', '');
+
+        return array(
+            'template_id'    => yeeaddons_cart_pdf_get_default_template_id(),
+            'download'       => ('yes' === get_option('cart_pdf_product_enable_download', get_option('cart_pdf_enable_download', 'yes'))),
+            'quote'          => ('yes' === get_option('cart_pdf_product_enable_quote', get_option('cart_pdf_quote_enable', 'yes'))),
+            'download_label' => !empty($prod_download_label) ? $prod_download_label : get_option('cart_pdf_button_label', __('Download quote PDF', 'cart-pdf-for-woocommerce')),
+            'quote_label'    => !empty($prod_quote_label) ? $prod_quote_label : get_option('cart_pdf_quote_button_label', __('Request a quote', 'cart-pdf-for-woocommerce')),
+            'class'          => get_option('cart_pdf_product_button_class', get_option('cart_pdf_button_class', 'button alt wp-element-button')),
+            'product_id'     => absint($product_id),
+        );
+    }
+
+    /**
      * Render button(s) on Classic Cart page.
      */
     public function woocommerce_after_cart_totals()
@@ -241,49 +329,18 @@ class Yeeaddons_Cart_PDF_Woocommerce_Backend
             return;
         }
 
-        $template_id = get_option('cart_pdf_template_id', get_option('yeepdf_woocommerce_cart_setup', ''));
-        if (empty($template_id)) {
+        $args = self::get_cart_button_args();
+        if (empty($args['template_id'])) {
             // Fallback to table query if option not yet set
             global $wpdb;
             $table_name = $wpdb->prefix . 'vc_pdf_invoices';
             $data = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table_name} WHERE enable = %d ORDER BY id ASC LIMIT 1", 1), ARRAY_A); //phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             if ($data && !empty($data['template_id'])) {
-                $template_id = $data['template_id'];
+                $args['template_id'] = $data['template_id'];
             }
         }
 
-        if (empty($template_id)) {
-            return;
-        }
-
-        $is_download_enabled = ('yes' === get_option('cart_pdf_enable_download', 'yes'));
-        $is_quote_enabled    = ('yes' === get_option('cart_pdf_quote_enable', 'yes'));
-
-        if (!$is_download_enabled && !$is_quote_enabled) {
-            return;
-        }
-
-        $download_label = get_option('cart_pdf_button_label', __('Download quote PDF', 'cart-pdf-for-woocommerce'));
-        $quote_label    = get_option('cart_pdf_quote_button_label', __('Request a quote', 'cart-pdf-for-woocommerce'));
-        $custom_class   = get_option('cart_pdf_button_class', 'button alt wp-element-button');
-
-        $url = add_query_arg(array(
-            'pdf_preview' => 'preview',
-            'preview'     => 1,
-            'id'          => $template_id,
-        ), get_home_url());
-        $nonce_url = wp_nonce_url($url, 'yeepdf');
-
-        ?>
-        <div class="yeepdf-buttons-container <?php echo ($is_download_enabled && $is_quote_enabled) ? 'dual-buttons' : 'single-button'; ?>">
-            <?php if ($is_download_enabled) : ?>
-                <a href="<?php echo esc_url($nonce_url); ?>" download class="yeepdf-btn-download-pdf <?php echo esc_attr($custom_class); ?>"><?php echo esc_html($download_label); ?></a>
-            <?php endif; ?>
-            <?php if ($is_quote_enabled) : ?>
-                <a href="#cart-pdf-quote-modal" class="yeepdf-btn-request-quote yeepdf-trigger-quote-modal <?php echo esc_attr($custom_class); ?>"><?php echo esc_html($quote_label); ?></a>
-            <?php endif; ?>
-        </div>
-        <?php
+        self::render_buttons($args);
     }
 
     /**
@@ -299,39 +356,7 @@ class Yeeaddons_Cart_PDF_Woocommerce_Backend
             return;
         }
 
-        $template_id = get_option('cart_pdf_template_id', get_option('yeepdf_woocommerce_cart_setup', ''));
-        if (empty($template_id)) {
-            return;
-        }
-
-        $is_download_enabled = ('yes' === get_option('cart_pdf_enable_download', 'yes'));
-        $is_quote_enabled    = ('yes' === get_option('cart_pdf_quote_enable', 'yes'));
-
-        if (!$is_download_enabled && !$is_quote_enabled) {
-            return;
-        }
-
-        $download_label = get_option('cart_pdf_button_label', __('Download quote PDF', 'cart-pdf-for-woocommerce'));
-        $quote_label    = get_option('cart_pdf_quote_button_label', __('Request a quote', 'cart-pdf-for-woocommerce'));
-        $custom_class   = get_option('cart_pdf_button_class', 'button alt wp-element-button');
-
-        $url = add_query_arg(array(
-            'pdf_preview' => 'preview',
-            'preview'     => 1,
-            'id'          => $template_id,
-        ), get_home_url());
-        $nonce_url = wp_nonce_url($url, 'yeepdf');
-
-        ?>
-        <div class="yeepdf-buttons-container <?php echo ($is_download_enabled && $is_quote_enabled) ? 'dual-buttons' : 'single-button'; ?>">
-            <?php if ($is_download_enabled) : ?>
-                <a href="<?php echo esc_url($nonce_url); ?>" download class="yeepdf-btn-download-pdf <?php echo esc_attr($custom_class); ?>"><?php echo esc_html($download_label); ?></a>
-            <?php endif; ?>
-            <?php if ($is_quote_enabled) : ?>
-                <a href="#cart-pdf-quote-modal" class="yeepdf-btn-request-quote yeepdf-trigger-quote-modal <?php echo esc_attr($custom_class); ?>"><?php echo esc_html($quote_label); ?></a>
-            <?php endif; ?>
-        </div>
-        <?php
+        self::render_buttons(self::get_cart_button_args());
     }
 
     /**
@@ -343,53 +368,85 @@ class Yeeaddons_Cart_PDF_Woocommerce_Backend
             return;
         }
 
-        if (!self::is_button_visible()) {
-            return;
-        }
-
         global $product;
         if (!$product || !is_a($product, 'WC_Product')) {
             return;
         }
 
-        $template_id = get_option('cart_pdf_template_id', get_option('yeepdf_woocommerce_cart_setup', ''));
-        if (empty($template_id)) {
+        if (!self::is_button_visible($product->get_id())) {
             return;
         }
 
-        $is_download_enabled = ('yes' === get_option('cart_pdf_product_enable_download', get_option('cart_pdf_enable_download', 'yes')));
-        $is_quote_enabled    = ('yes' === get_option('cart_pdf_product_enable_quote', get_option('cart_pdf_quote_enable', 'yes')));
+        self::render_buttons(self::get_product_button_args($product->get_id()));
+    }
 
-        if (!$is_download_enabled && !$is_quote_enabled) {
-            return;
+    /**
+     * Shortcode [cart_pdf_button]: the same buttons, wherever the shortcode is placed.
+     *
+     * On a product page (or with product_id="123") the buttons are about that product, elsewhere about the cart.
+     * Attributes: download="no" / quote="no" hide one button, download_label / quote_label / class change the look,
+     * template_id picks another PDF template. The switches of the settings page still apply.
+     */
+    public function shortcode_buttons($atts)
+    {
+        $atts = shortcode_atts(array(
+            'product_id'     => '',
+            'template_id'    => '',
+            'download'       => 'yes',
+            'quote'          => 'yes',
+            'download_label' => '',
+            'quote_label'    => '',
+            'class'          => '',
+        ), $atts, 'cart_pdf_button');
+
+        if (!function_exists('WC')) {
+            return '';
         }
 
-        $prod_download_label = get_option('cart_pdf_product_download_label', '');
-        $download_label      = !empty($prod_download_label) ? $prod_download_label : get_option('cart_pdf_button_label', __('Download quote PDF', 'cart-pdf-for-woocommerce'));
+        $product_id = absint($atts['product_id']);
+        if (!$product_id && is_product()) {
+            $product_id = absint(get_queried_object_id());
+        }
+        if ($product_id && !yeeaddons_cart_pdf_get_viewable_product($product_id)) {
+            return '';
+        }
 
-        $prod_quote_label    = get_option('cart_pdf_product_quote_label', '');
-        $quote_label         = !empty($prod_quote_label) ? $prod_quote_label : get_option('cart_pdf_quote_button_label', __('Request a quote', 'cart-pdf-for-woocommerce'));
+        if (!self::is_button_visible($product_id)) {
+            return '';
+        }
 
-        $custom_class        = get_option('cart_pdf_product_button_class', get_option('cart_pdf_button_class', 'button alt wp-element-button'));
+        $args = $product_id ? self::get_product_button_args($product_id) : self::get_cart_button_args();
+        if ($product_id && class_exists('Yeeaddons_Cart_PDF_Quote_Handler')) {
+            $args['quote'] = $args['quote'] && Yeeaddons_Cart_PDF_Quote_Handler::is_quote_enabled($product_id);
+        }
 
-        $url = add_query_arg(array(
-            'pdf_preview' => 'preview',
-            'preview'     => 1,
-            'id'          => $template_id,
-            'product_id'  => $product->get_id(),
-        ), get_home_url());
-        $nonce_url = wp_nonce_url($url, 'yeepdf');
+        $off = array('no', '0', 'false', 'off');
+        if (in_array(strtolower((string) $atts['download']), $off, true)) {
+            $args['download'] = false;
+        }
+        if (in_array(strtolower((string) $atts['quote']), $off, true)) {
+            $args['quote'] = false;
+        }
+        if ('' !== $atts['download_label']) {
+            $args['download_label'] = $atts['download_label'];
+        }
+        if ('' !== $atts['quote_label']) {
+            $args['quote_label'] = $atts['quote_label'];
+        }
+        if ('' !== $atts['class']) {
+            $args['class'] = $atts['class'];
+        }
+        if (absint($atts['template_id']) && 'yeepdf' === get_post_type(absint($atts['template_id']))) {
+            $args['template_id'] = absint($atts['template_id']);
+        }
 
-        ?>
-        <div class="yeepdf-buttons-container yeepdf-product-buttons <?php echo ($is_download_enabled && $is_quote_enabled) ? 'dual-buttons' : 'single-button'; ?>" style="margin-top: 15px; margin-bottom: 15px;">
-            <?php if ($is_download_enabled) : ?>
-                <a href="<?php echo esc_url($nonce_url); ?>" download class="yeepdf-btn-download-pdf <?php echo esc_attr($custom_class); ?>"><?php echo esc_html($download_label); ?></a>
-            <?php endif; ?>
-            <?php if ($is_quote_enabled) : ?>
-                <a href="#cart-pdf-quote-modal" class="yeepdf-btn-request-quote yeepdf-trigger-quote-modal <?php echo esc_attr($custom_class); ?>" data-product-id="<?php echo esc_attr($product->get_id()); ?>"><?php echo esc_html($quote_label); ?></a>
-            <?php endif; ?>
-        </div>
-        <?php
+        if (class_exists('Yeeaddons_Cart_PDF_Quote_Handler')) {
+            Yeeaddons_Cart_PDF_Quote_Handler::require_assets();
+        }
+
+        ob_start();
+        self::render_buttons($args);
+        return ob_get_clean();
     }
 }
 

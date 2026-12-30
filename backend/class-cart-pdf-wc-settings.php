@@ -527,7 +527,7 @@ if (class_exists('WC_Settings_Page', false)) :
                                         <p class="status-desc">
                                             <?php if ($cart_has_pdf_block) : ?>
                                                 <span class="dashicons dashicons-yes-alt text-success"></span>
-                                                <strong><?php esc_html_e('Integrated:', 'cart-pdf-for-woocommerce'); ?></strong> <?php esc_html_e('The "cart Download PDF" block is active inside your Cart totals.', 'cart-pdf-for-woocommerce'); ?>
+                                                <strong><?php esc_html_e('Integrated:', 'cart-pdf-for-woocommerce'); ?></strong> <?php esc_html_e('The "Cart PDF & Quote Buttons" block is active inside your Cart totals.', 'cart-pdf-for-woocommerce'); ?>
                                             <?php else : ?>
                                                 <span class="dashicons dashicons-warning text-warning"></span>
                                                 <strong><?php esc_html_e('Block Cart detected:', 'cart-pdf-for-woocommerce'); ?></strong> <?php esc_html_e('Block is not yet added to the Cart block tree.', 'cart-pdf-for-woocommerce'); ?>
@@ -577,7 +577,7 @@ if (class_exists('WC_Settings_Page', false)) :
                                 <div class="status-col-body">
                                     <?php if ($is_checkout_block) : ?>
                                         <p class="status-desc">
-                                            <strong><?php esc_html_e('Gutenberg Block Checkout:', 'cart-pdf-for-woocommerce'); ?></strong> <?php esc_html_e('You can place the "cart Download PDF" block in the checkout totals or enable it in display options.', 'cart-pdf-for-woocommerce'); ?>
+                                            <strong><?php esc_html_e('Gutenberg Block Checkout:', 'cart-pdf-for-woocommerce'); ?></strong> <?php esc_html_e('The buttons are not added to a block Checkout page automatically. Add the "Cart PDF & Quote Buttons" block to the Checkout page in the editor, or put the shortcode [cart_pdf_button] on the page.', 'cart-pdf-for-woocommerce'); ?>
                                         </p>
                                     <?php else : ?>
                                         <p class="status-desc">
@@ -777,7 +777,8 @@ if (class_exists('WC_Settings_Page', false)) :
 
                 $template_id = get_option('cart_pdf_template_id', get_option('yeepdf_woocommerce_cart_setup', ''));
                 if (function_exists('yeeaddons_cart_pdf_auto_insert_cart_block')) {
-                    yeeaddons_cart_pdf_auto_insert_cart_block($template_id, get_option('cart_pdf_button_label', 'Request Quote PDF'));
+                    // No label in the block: its buttons follow the labels of this settings page.
+                    yeeaddons_cart_pdf_auto_insert_cart_block($template_id);
                 }
 
                 wp_safe_redirect(admin_url('admin.php?page=wc-settings&tab=cart_pdf&inserted=1'));
